@@ -1396,7 +1396,8 @@ public class MainActivity extends AppCompatActivity {
         int[] dayFlights = new int[13];
         int[] nightFlights = new int[13];
         for (Flight flight : flights) {
-            if (flight.getDate().getYear() != year || flight.isBp() != bpSheet) continue;
+            // Во вкладке «Налет» учитываются все полёты; вкладка «БП» содержит только их БП-подмножество.
+            if (flight.getDate().getYear() != year || (bpSheet && !flight.isBp())) continue;
             int month = flight.getDate().getMonthValue();
             if (flight.getType() == FlightType.DAY) {
                 dayMinutes[month] += flight.getDurationMinutes();
