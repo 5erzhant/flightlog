@@ -1565,10 +1565,6 @@ public class MainActivity extends AppCompatActivity {
             int monthTotalMinutes = monthDayMinutes + monthNightMinutes;
             int monthTotalFlights = monthDayFlights + monthNightFlights;
 
-            totalYearDayMinutes += monthDayMinutes;
-            totalYearNightMinutes += monthNightMinutes;
-            totalYearDayFlights += monthDayFlights;
-            totalYearNightFlights += monthNightFlights;
             cumulativeDayMinutes += monthDayMinutes;
             cumulativeNightMinutes += monthNightMinutes;
             cumulativeDayFlights += monthDayFlights;
@@ -1590,6 +1586,14 @@ public class MainActivity extends AppCompatActivity {
             values.put("O" + row, String.valueOf(cumulativeFlights));
             values.put("P" + row, String.valueOf(cumulativeDayFlights + generalDayFlights));
             values.put("Q" + row, String.valueOf(cumulativeNightFlights + generalNightFlights));
+        }
+
+        // Итоги 17-й строки считаются суммированием значений всех 12 месяцев.
+        for (int month = 1; month <= 12; month++) {
+            totalYearDayMinutes += dayMinutes[month];
+            totalYearNightMinutes += nightMinutes[month];
+            totalYearDayFlights += dayFlights[month];
+            totalYearNightFlights += nightFlights[month];
         }
 
         // На вкладке «БП» шаблон не содержит строки «Итого за год» (строка 17).
