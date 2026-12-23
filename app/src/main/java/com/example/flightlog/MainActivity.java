@@ -1239,9 +1239,42 @@ public class MainActivity extends AppCompatActivity {
         addGeneralGroup("Общий налёт на боевое применение", "bp_time", true, generalFields, dark);
         addGeneralGroup("Общее количество полётов на боевое применение", "bp_flights", false, generalFields, dark);
 
-        Button saveGeneral = button("Сохранить общее");
-        styleHomeMenuButton(saveGeneral, dark);
-        content.addView(saveGeneral);
+        Button saveGeneral = button("Сохранить");
+        saveGeneral.setTextSize(22);
+        saveGeneral.setGravity(Gravity.CENTER);
+        saveGeneral.setTextColor(Color.WHITE);
+        saveGeneral.setMinHeight(dp(62));
+        saveGeneral.setPadding(dp(16), 0, dp(16), 0);
+        saveGeneral.setStateListAnimator(null);
+        saveGeneral.setElevation(0f);
+        GradientDrawable saveBackground = new GradientDrawable();
+        saveBackground.setColor(Color.rgb(20, 150, 65));
+        saveBackground.setCornerRadius(dp(40));
+        saveBackground.setStroke(dp(1), Color.rgb(67, 220, 112));
+        saveGeneral.setBackground(saveBackground);
+        FrameLayout saveContainer = new FrameLayout(this);
+        saveContainer.setClipChildren(false);
+        saveContainer.addView(saveGeneral, new FrameLayout.LayoutParams(-1, -1));
+        ImageView saveIcon = new ImageView(this);
+        saveIcon.setImageResource(R.drawable.save_floppy_user);
+        saveIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        saveIcon.setElevation(dp(2));
+        saveContainer.addView(saveIcon, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP | Gravity.START));
+        saveContainer.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                                  oldLeft, oldTop, oldRight, oldBottom) -> {
+            int iconLeft = Math.round((right - left - saveGeneral.getPaint().measureText(
+                    saveGeneral.getText().toString())) / 2f - dp(28) - dp(8));
+            int iconTop = (bottom - top - dp(28)) / 2;
+            FrameLayout.LayoutParams iconLayout = (FrameLayout.LayoutParams) saveIcon.getLayoutParams();
+            if (iconLayout.leftMargin != iconLeft || iconLayout.topMargin != iconTop) {
+                iconLayout.leftMargin = iconLeft;
+                iconLayout.topMargin = iconTop;
+                saveIcon.setLayoutParams(iconLayout);
+            }
+        });
+        LinearLayout.LayoutParams saveContainerParams = new LinearLayout.LayoutParams(-1, dp(62));
+        saveContainerParams.topMargin = dp(5);
+        content.addView(saveContainer, saveContainerParams);
         saveGeneral.setOnClickListener(v -> {
             android.content.SharedPreferences.Editor editor = getPreferences(MODE_PRIVATE).edit();
             try {
@@ -1271,7 +1304,8 @@ public class MainActivity extends AppCompatActivity {
         groupTitle.setTextSize(17);
         groupTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         groupTitle.setTextColor(dark ? Color.rgb(226, 239, 250) : Color.rgb(28, 54, 78));
-        content.addView(groupTitle);
+        groupTitle.setPadding(0, dp(8), 0, dp(6));
+        content.addView(groupTitle, new LinearLayout.LayoutParams(-1, -2));
         addGeneralRow("День", key + "_day", duration, fields, dark);
         addGeneralRow("Ночь", key + "_night", duration, fields, dark);
     }
@@ -1282,6 +1316,7 @@ public class MainActivity extends AppCompatActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = label(title);
         label.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+        label.setPadding(0, 0, 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(dp(62), -2));
         int saved = getPreferences(MODE_PRIVATE).getInt("general_" + key, 0);
         EditText first = generalInput(duration ? "ч" : "0", saved / (duration ? 60 : 1), dark);
@@ -1290,18 +1325,22 @@ public class MainActivity extends AppCompatActivity {
             TextView hourUnit = label("ч");
             hourUnit.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
             hourUnit.setGravity(Gravity.CENTER);
+            hourUnit.setPadding(0, 0, 0, 0);
             row.addView(hourUnit, new LinearLayout.LayoutParams(dp(30), -2));
             EditText minute = generalInput("мин", saved % 60, dark);
             row.addView(minute, new LinearLayout.LayoutParams(0, dp(52), 1));
             TextView minuteUnit = label("мин");
             minuteUnit.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
             minuteUnit.setGravity(Gravity.CENTER);
+            minuteUnit.setPadding(0, 0, 0, 0);
             row.addView(minuteUnit, new LinearLayout.LayoutParams(dp(42), -2));
             fields.put(key, new EditText[]{first, minute});
         } else {
             fields.put(key, new EditText[]{first});
         }
-        content.addView(row);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(52));
+        rowParams.bottomMargin = dp(8);
+        content.addView(row, rowParams);
     }
 
     private EditText generalInput(String hint, int value, boolean dark) {
