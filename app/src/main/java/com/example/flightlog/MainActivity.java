@@ -6,6 +6,8 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.Editable;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -1309,8 +1311,50 @@ public class MainActivity extends AppCompatActivity {
         groupTitle.setTextColor(dark ? Color.rgb(226, 239, 250) : Color.rgb(28, 54, 78));
         groupTitle.setPadding(0, dp(8), 0, dp(6));
         content.addView(groupTitle, new LinearLayout.LayoutParams(-1, -2));
+        TextView sum = label("");
+        sum.setTextSize(15);
+        sum.setTypeface(null, android.graphics.Typeface.BOLD);
+        sum.setTextColor(dark ? Color.rgb(99, 220, 147) : Color.rgb(26, 135, 76));
+        sum.setPadding(0, 0, 0, dp(5));
+        content.addView(sum, new LinearLayout.LayoutParams(-1, dp(30)));
         addGeneralRow("День", key + "_day", duration, fields, dark);
         addGeneralRow("Ночь", key + "_night", duration, fields, dark);
+
+        EditText[] day = fields.get(key + "_day");
+        EditText[] night = fields.get(key + "_night");
+        Runnable updateSum = () -> {
+            int total;
+            if (duration) {
+                total = safeNumber(day[0]) * 60 + safeNumber(day[1])
+                        + safeNumber(night[0]) * 60 + safeNumber(night[1]);
+                sum.setText("Сумма: " + total / 60 + " ч "
+                        + String.format(Locale.ROOT, "%02d", total % 60) + " мин");
+            } else {
+                total = safeNumber(day[0]) + safeNumber(night[0]);
+                sum.setText("Сумма: " + plural(total, "полёт", "полёта", "полётов"));
+            }
+        };
+        for (EditText[] row : new EditText[][]{day, night}) {
+            for (EditText field : row) addGeneralSumWatcher(field, updateSum);
+        }
+        updateSum.run();
+    }
+
+    private void addGeneralSumWatcher(EditText field, Runnable update) {
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable text) { update.run(); }
+        });
+    }
+
+    private int safeNumber(EditText field) {
+        try {
+            String value = field.getText().toString().trim();
+            return value.isEmpty() ? 0 : Math.max(0, Integer.parseInt(value));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     private void addGeneralRow(String title, String key, boolean duration,
