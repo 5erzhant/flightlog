@@ -1280,6 +1280,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout.LayoutParams saveContainerParams = new LinearLayout.LayoutParams(-1, dp(62));
         saveContainerParams.topMargin = dp(5);
         content.addView(saveContainer, saveContainerParams);
+        content.addView(new View(this), new LinearLayout.LayoutParams(1, dp(36)));
         saveGeneral.setOnClickListener(v -> {
             android.content.SharedPreferences.Editor editor = getPreferences(MODE_PRIVATE).edit();
             try {
@@ -1591,12 +1592,16 @@ public class MainActivity extends AppCompatActivity {
             values.put("Q" + row, String.valueOf(cumulativeNightFlights + generalNightFlights));
         }
 
-        putExcelTime(values, "B17", totalYearDayMinutes + totalYearNightMinutes + generalDayMinutes + generalNightMinutes);
-        putExcelTime(values, "C17", totalYearDayMinutes + generalDayMinutes);
-        putExcelTime(values, "D17", totalYearNightMinutes + generalNightMinutes);
-        values.put("E17", String.valueOf(totalYearDayFlights + totalYearNightFlights + generalDayFlights + generalNightFlights));
-        values.put("F17", String.valueOf(totalYearDayFlights + generalDayFlights));
-        values.put("G17", String.valueOf(totalYearNightFlights + generalNightFlights));
+        // На вкладке «БП» шаблон не содержит строки «Итого за год» (строка 17).
+        // Накопительные значения БП уже записаны в месячных строках H:Q.
+        if (!bpSheet) {
+            putExcelTime(values, "B17", totalYearDayMinutes + totalYearNightMinutes + generalDayMinutes + generalNightMinutes);
+            putExcelTime(values, "C17", totalYearDayMinutes + generalDayMinutes);
+            putExcelTime(values, "D17", totalYearNightMinutes + generalNightMinutes);
+            values.put("E17", String.valueOf(totalYearDayFlights + totalYearNightFlights + generalDayFlights + generalNightFlights));
+            values.put("F17", String.valueOf(totalYearDayFlights + generalDayFlights));
+            values.put("G17", String.valueOf(totalYearNightFlights + generalNightFlights));
+        }
         return values;
     }
 
