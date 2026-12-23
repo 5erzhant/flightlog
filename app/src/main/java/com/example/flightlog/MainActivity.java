@@ -104,6 +104,7 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout content;
     private YearMonth shownMonth = YearMonth.now();
     private LocalDate selectedDate;
+    private View calendarMonthArea;
     private ActivityResultLauncher<Intent> folderPicker;
     private Page currentPage = Page.HOME;
     private Page formReturnPage = Page.HOME;
@@ -866,6 +867,7 @@ public class MainActivity extends AppCompatActivity {
         CalendarMonthSwipeFrame swipeArea = new CalendarMonthSwipeFrame(this);
         swipeArea.addView(calendarBody, new FrameLayout.LayoutParams(-1, -2));
         content.addView(swipeArea, new LinearLayout.LayoutParams(-1, -2));
+        calendarMonthArea = swipeArea;
         applyHomeTheme(dark);
         repository.getDatesWithFlights(new RepositoryCallback<List<LocalDate>>() {
             @Override public void onSuccess(List<LocalDate> dates) {
@@ -1181,12 +1183,12 @@ public class MainActivity extends AppCompatActivity {
         content.removeViewAt(0);
         content.setGravity(Gravity.TOP);
         boolean dark = isFormDark();
+        content.addView(new View(this), new LinearLayout.LayoutParams(1, dp(30)));
         TextView heading = label("Настройки");
         heading.setTextSize(26);
         heading.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
         heading.setGravity(Gravity.CENTER);
         content.addView(heading, new LinearLayout.LayoutParams(-1, dp(54)));
-        content.addView(new View(this), new LinearLayout.LayoutParams(1, dp(30)));
 
         String uriText = getPreferences(MODE_PRIVATE).getString("export_folder", null);
         TextView folderStatus = label(uriText == null
@@ -1599,6 +1601,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void screen(String title) {
+        calendarMonthArea = null;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
@@ -1620,11 +1623,11 @@ public class MainActivity extends AppCompatActivity {
         content.addView(heading);
     }
 
-    /** Перехватывает только длинный горизонтальный жест, начавшийся у края экрана. */
+    /** Возврат срабатывает слева направо у края, а в календаре — на свободной области. */
     private final class SwipeBackFrame extends FrameLayout {
         private float startX;
         private float startY;
-        private boolean edgeGesture;
+        private boolean backSwipeTracking;
         private boolean backGesture;
 
         SwipeBackFrame(android.content.Context context) { super(context); }
@@ -1633,9 +1636,11 @@ public class MainActivity extends AppCompatActivity {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 startX = event.getX();
                 startY = event.getY();
-                edgeGesture = startX <= dp(40);
+                backSwipeTracking = currentPage == Page.CALENDAR
+                        ? isOutsideCalendarArea(event.getRawX(), event.getRawY())
+                        : startX <= dp(40);
                 backGesture = false;
-            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && edgeGesture) {
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && backSwipeTracking) {
                 float dx = event.getX() - startX;
                 float dy = event.getY() - startY;
                 backGesture = dx >= dp(72) && dx > Math.abs(dy) * 1.25f;
@@ -1647,11 +1652,19 @@ public class MainActivity extends AppCompatActivity {
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 if (backGesture) navigateBack();
-                edgeGesture = false;
+                backSwipeTracking = false;
                 backGesture = false;
                 return true;
             }
-            return edgeGesture || super.onTouchEvent(event);
+            return backSwipeTracking || super.onTouchEvent(event);
+        }
+
+        private boolean isOutsideCalendarArea(float rawX, float rawY) {
+            if (calendarMonthArea == null) return false;
+            int[] location = new int[2];
+            calendarMonthArea.getLocationOnScreen(location);
+            return rawX < location[0] || rawX > location[0] + calendarMonthArea.getWidth()
+                    || rawY < location[1] || rawY > location[1] + calendarMonthArea.getHeight();
         }
     }
     private Button menu(String text, Runnable action) {
