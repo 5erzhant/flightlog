@@ -11,6 +11,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.graphics.Color;
@@ -65,6 +66,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -86,7 +89,6 @@ public class MainActivity extends AppCompatActivity {
             .ofPattern("dd.MM.uuuu", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter DATE_DISPLAY = DateTimeFormatter.ofPattern("dd.MM.uuuu");
     private static final String TEMPLATE_ASSET = "flight_log_template.xlsx";
-    private static final String EXPORT_WORKBOOK_NAME = "Учет налета.xlsx";
     private static final String XLSX_MIME_TYPE =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final String SPREADSHEET_NS =
@@ -111,6 +113,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean formHasUnsavedChanges;
     private boolean saveInProgress;
     private boolean formIsEditing;
+    private LocalDate currentFormDate;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -151,7 +154,9 @@ public class MainActivity extends AppCompatActivity {
                 if (currentPage == Page.FORM && !formIsEditing) {
                     Page returnPage = formReturnPage;
                     LocalDate returnDate = formReturnDate;
-                    showFlightForm(null, returnPage == Page.DAY_LIST ? returnDate : null);
+                    LocalDate savedDate = currentFormDate;
+                    showFlightForm(null, savedDate != null ? savedDate :
+                            (returnPage == Page.DAY_LIST ? returnDate : null));
                     formReturnPage = returnPage;
                     formReturnDate = returnDate;
                 } else if (formSaveButton != null) {
@@ -244,6 +249,7 @@ public class MainActivity extends AppCompatActivity {
         getWindow().setNavigationBarColor(Color.rgb(5, 19, 36));
         final LocalDate[] chosenDate = {flight != null ? flight.getDate()
                 : presetDate != null ? presetDate : LocalDate.now()};
+        currentFormDate = chosenDate[0];
 
         content.removeViewAt(0);
         LinearLayout topBar = row();
@@ -288,6 +294,8 @@ public class MainActivity extends AppCompatActivity {
                     new com.google.android.material.datepicker.CalendarConstraints.Builder()
                             .setStart(firstAllowedDate).setEnd(lastAllowedDate).build();
             MaterialDatePicker<Long> picker = MaterialDatePicker.Builder.datePicker()
+                    .setTheme(isFormDark() ? R.style.ThemeOverlay_Flightlog_DatePicker_Dark
+                            : R.style.ThemeOverlay_Flightlog_DatePicker_Light)
                     .setCalendarConstraints(constraints)
                     .setSelection(chosenDate[0].toEpochDay() * 86_400_000L)
                     .setTitleText("Выберите дату полёта").build();
@@ -295,6 +303,7 @@ public class MainActivity extends AppCompatActivity {
                 LocalDate newDate = LocalDate.ofEpochDay(selection / 86_400_000L);
                 if (!newDate.equals(chosenDate[0])) formHasUnsavedChanges = true;
                 chosenDate[0] = newDate;
+                currentFormDate = newDate;
                 setDateSliderState(yearBar, monthBar, dayBar, yearValue, monthValue, dayValue, chosenDate[0]);
             });
             picker.show(getSupportFragmentManager(), "flight_date_picker");
@@ -308,6 +317,7 @@ public class MainActivity extends AppCompatActivity {
             int day = Math.min(dayBar.getValue(), maxDay);
             dayBar.setValue(day);
             chosenDate[0] = LocalDate.of(year, month, day);
+            currentFormDate = chosenDate[0];
             updateSliderValueLabels(yearValue, monthValue, dayValue, chosenDate[0]);
             formHasUnsavedChanges = true;
         };
@@ -1138,6 +1148,42 @@ public class MainActivity extends AppCompatActivity {
         heading.setGravity(Gravity.CENTER);
         content.addView(heading, new LinearLayout.LayoutParams(-1, dp(54)));
 
+        TextView generalHeading = label("Общее");
+        generalHeading.setTextSize(22);
+        generalHeading.setTypeface(null, android.graphics.Typeface.BOLD);
+        generalHeading.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+        content.addView(generalHeading);
+
+        Map<String, EditText[]> generalFields = new HashMap<>();
+        addGeneralGroup("Общий налёт", "overall_time", true, generalFields, dark);
+        addGeneralGroup("Общее количество полётов", "overall_flights", false, generalFields, dark);
+        addGeneralGroup("Общий налёт на боевое применение", "bp_time", true, generalFields, dark);
+        addGeneralGroup("Общее количество полётов на боевое применение", "bp_flights", false, generalFields, dark);
+
+        Button saveGeneral = button("Сохранить общее");
+        styleHomeMenuButton(saveGeneral, dark);
+        content.addView(saveGeneral);
+        saveGeneral.setOnClickListener(v -> {
+            android.content.SharedPreferences.Editor editor = getPreferences(MODE_PRIVATE).edit();
+            try {
+                for (Map.Entry<String, EditText[]> entry : generalFields.entrySet()) {
+                    EditText[] inputs = entry.getValue();
+                    int first = parseNonNegative(inputs[0]);
+                    if (inputs.length == 2) {
+                        int minutes = parseNonNegative(inputs[1]);
+                        if (minutes > 59) throw new IllegalArgumentException("Минуты должны быть от 0 до 59.");
+                        editor.putInt("general_" + entry.getKey(), first * 60 + minutes);
+                    } else {
+                        editor.putInt("general_" + entry.getKey(), first);
+                    }
+                }
+                editor.apply();
+                showMessage("Общие показатели сохранены.");
+            } catch (IllegalArgumentException error) {
+                showMessage(error.getMessage());
+            }
+        });
+
         String uriText = getPreferences(MODE_PRIVATE).getString("export_folder", null);
         TextView folderStatus = label(uriText == null
                 ? "Папка таблицы не выбрана." : "Папка таблицы выбрана.");
@@ -1157,6 +1203,10 @@ public class MainActivity extends AppCompatActivity {
                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             folderPicker.launch(intent);
         });
+        Button openFolder = button("Открыть папку с таблицами");
+        styleHomeMenuButton(openFolder, dark);
+        content.addView(openFolder);
+        openFolder.setOnClickListener(v -> openExportFolder(uriText));
         Button saveToTable = button("Сохранить в таблицу");
         styleHomeMenuButton(saveToTable, dark);
         content.addView(saveToTable);
@@ -1166,6 +1216,87 @@ public class MainActivity extends AppCompatActivity {
         back.setOnClickListener(v -> showHome());
         content.addView(back);
         applyHomeTheme(dark);
+    }
+
+    private void addGeneralGroup(String title, String key, boolean duration,
+                                 Map<String, EditText[]> fields, boolean dark) {
+        TextView groupTitle = label(title);
+        groupTitle.setTextSize(17);
+        groupTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        groupTitle.setTextColor(dark ? Color.rgb(226, 239, 250) : Color.rgb(28, 54, 78));
+        content.addView(groupTitle);
+        addGeneralRow("День", key + "_day", duration, fields, dark);
+        addGeneralRow("Ночь", key + "_night", duration, fields, dark);
+    }
+
+    private void addGeneralRow(String title, String key, boolean duration,
+                               Map<String, EditText[]> fields, boolean dark) {
+        LinearLayout row = row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = label(title);
+        label.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+        row.addView(label, new LinearLayout.LayoutParams(dp(62), -2));
+        int saved = getPreferences(MODE_PRIVATE).getInt("general_" + key, 0);
+        EditText first = generalInput(duration ? "ч" : "0", saved / (duration ? 60 : 1), dark);
+        row.addView(first, new LinearLayout.LayoutParams(0, dp(52), 1));
+        if (duration) {
+            TextView hourUnit = label("ч");
+            hourUnit.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+            hourUnit.setGravity(Gravity.CENTER);
+            row.addView(hourUnit, new LinearLayout.LayoutParams(dp(30), -2));
+            EditText minute = generalInput("мин", saved % 60, dark);
+            row.addView(minute, new LinearLayout.LayoutParams(0, dp(52), 1));
+            TextView minuteUnit = label("мин");
+            minuteUnit.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+            minuteUnit.setGravity(Gravity.CENTER);
+            row.addView(minuteUnit, new LinearLayout.LayoutParams(dp(42), -2));
+            fields.put(key, new EditText[]{first, minute});
+        } else {
+            fields.put(key, new EditText[]{first});
+        }
+        content.addView(row);
+    }
+
+    private EditText generalInput(String hint, int value, boolean dark) {
+        EditText edit = input(hint, InputType.TYPE_CLASS_NUMBER);
+        edit.setText(String.valueOf(value));
+        edit.setTextSize(17);
+        edit.setGravity(Gravity.CENTER);
+        edit.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+        edit.setHintTextColor(dark ? Color.rgb(160, 185, 208) : Color.rgb(100, 120, 140));
+        edit.setPadding(dp(6), 0, dp(6), 0);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(dark ? Color.rgb(13, 35, 59) : Color.WHITE);
+        background.setCornerRadius(dp(12));
+        background.setStroke(dp(1), dark ? Color.rgb(53, 105, 151) : Color.rgb(145, 169, 191));
+        edit.setBackground(background);
+        return edit;
+    }
+
+    private int parseNonNegative(EditText edit) {
+        String text = edit.getText().toString().trim();
+        int value = text.isEmpty() ? 0 : Integer.parseInt(text);
+        if (value < 0) throw new IllegalArgumentException("Значения не могут быть отрицательными.");
+        return value;
+    }
+
+    private void openExportFolder(String uriText) {
+        if (uriText == null) {
+            showMessage("Сначала выберите папку для таблиц.");
+            return;
+        }
+        try {
+            Uri folder = Uri.parse(uriText);
+            Uri folderDocument = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                    folder, android.provider.DocumentsContract.getTreeDocumentId(folder));
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(folderDocument, android.provider.DocumentsContract.Document.MIME_TYPE_DIR);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivity(intent);
+        } catch (Exception error) {
+            AppLogger.error("Не удалось открыть папку с таблицами", error);
+            showMessage("Не удалось открыть папку. Откройте её в приложении Файлы.");
+        }
     }
 
     private void exportFlights() {
@@ -1186,19 +1317,25 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         try {
-            Uri file = findOrCreateWorkbook(folder);
-            try (OutputStream out = getContentResolver().openOutputStream(file, "wt")) {
-                if (out == null) throw new IllegalStateException("Не удалось открыть таблицу для записи.");
-                writeExcelWorkbook(out, flights);
+            Set<Integer> years = new TreeSet<>();
+            for (Flight flight : flights) years.add(flight.getDate().getYear());
+            if (years.isEmpty()) years.add(LocalDate.now().getYear());
+            for (int year : years) {
+                Uri file = findOrCreateWorkbook(folder, year);
+                try (OutputStream out = getContentResolver().openOutputStream(file, "wt")) {
+                    if (out == null) throw new IllegalStateException("Не удалось открыть таблицу за " + year + " год.");
+                    writeExcelWorkbook(out, flights, year);
+                }
             }
-            showMessage("Данные сохранены в таблицу.");
+            showMessage("Данные сохранены в таблицы по годам.");
         } catch (Exception error) {
             AppLogger.error("Не удалось экспортировать таблицу полётов", error);
             showMessage("Ошибка экспорта: " + (error.getMessage() == null ? "не удалось записать файл." : error.getMessage()));
         }
     }
 
-    private Uri findOrCreateWorkbook(Uri folder) throws Exception {
+    private Uri findOrCreateWorkbook(Uri folder, int year) throws Exception {
+        String workbookName = "Учет налета за " + year + " год.xlsx";
         String rootDocumentId = android.provider.DocumentsContract.getTreeDocumentId(folder);
         Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(folder, rootDocumentId);
         String[] columns = {
@@ -1212,7 +1349,7 @@ public class MainActivity extends AppCompatActivity {
                 int nameColumn = cursor.getColumnIndexOrThrow(
                         android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME);
                 while (cursor.moveToNext()) {
-                    if (EXPORT_WORKBOOK_NAME.equals(cursor.getString(nameColumn))) {
+                    if (workbookName.equals(cursor.getString(nameColumn))) {
                         return android.provider.DocumentsContract.buildDocumentUriUsingTree(
                                 folder, cursor.getString(idColumn));
                     }
@@ -1221,14 +1358,13 @@ public class MainActivity extends AppCompatActivity {
         }
         Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(folder, rootDocumentId);
         Uri created = android.provider.DocumentsContract.createDocument(
-                getContentResolver(), parent, XLSX_MIME_TYPE, EXPORT_WORKBOOK_NAME);
+                getContentResolver(), parent, XLSX_MIME_TYPE, workbookName);
         if (created == null) throw new IllegalStateException("Не удалось создать таблицу в выбранной папке.");
         return created;
     }
 
     /** Записывает сводные значения в копию пользовательского шаблона, сохраняя его оформление. */
-    private void writeExcelWorkbook(OutputStream output, List<Flight> flights) throws Exception {
-        Map<String, String> values = buildTemplateValues(flights, LocalDate.now().getYear());
+    private void writeExcelWorkbook(OutputStream output, List<Flight> flights, int year) throws Exception {
         try (InputStream template = getAssets().open(TEMPLATE_ASSET);
              ZipInputStream source = new ZipInputStream(template, StandardCharsets.UTF_8);
              ZipOutputStream target = new ZipOutputStream(output, StandardCharsets.UTF_8)) {
@@ -1238,9 +1374,11 @@ public class MainActivity extends AppCompatActivity {
                 ZipEntry copy = new ZipEntry(entry.getName());
                 if (entry.getTime() > 0) copy.setTime(entry.getTime());
                 target.putNextEntry(copy);
-                if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
+                if ("xl/worksheets/sheet1.xml".equals(entry.getName())
+                        || "xl/worksheets/sheet2.xml".equals(entry.getName())) {
+                    boolean bpSheet = "xl/worksheets/sheet2.xml".equals(entry.getName());
                     byte[] sheet = readZipEntry(source);
-                    target.write(updateTemplateSheet(sheet, values));
+                    target.write(updateTemplateSheet(sheet, buildTemplateValues(flights, year, bpSheet)));
                 } else {
                     int count;
                     while ((count = source.read(buffer)) != -1) target.write(buffer, 0, count);
@@ -1252,13 +1390,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private Map<String, String> buildTemplateValues(List<Flight> flights, int year) {
+    private Map<String, String> buildTemplateValues(List<Flight> flights, int year, boolean bpSheet) {
         int[] dayMinutes = new int[13];
         int[] nightMinutes = new int[13];
         int[] dayFlights = new int[13];
         int[] nightFlights = new int[13];
         for (Flight flight : flights) {
-            if (flight.getDate().getYear() != year) continue;
+            if (flight.getDate().getYear() != year || flight.isBp() != bpSheet) continue;
             int month = flight.getDate().getMonthValue();
             if (flight.getType() == FlightType.DAY) {
                 dayMinutes[month] += flight.getDurationMinutes();
@@ -1274,6 +1412,15 @@ public class MainActivity extends AppCompatActivity {
         int totalYearDayFlights = 0, totalYearNightFlights = 0;
         int cumulativeDayMinutes = 0, cumulativeNightMinutes = 0;
         int cumulativeDayFlights = 0, cumulativeNightFlights = 0;
+        boolean includeGeneral = year == LocalDate.now().getYear();
+        int generalDayMinutes = includeGeneral ? getPreferences(MODE_PRIVATE).getInt(
+                "general_" + (bpSheet ? "bp_time" : "overall_time") + "_day", 0) : 0;
+        int generalNightMinutes = includeGeneral ? getPreferences(MODE_PRIVATE).getInt(
+                "general_" + (bpSheet ? "bp_time" : "overall_time") + "_night", 0) : 0;
+        int generalDayFlights = includeGeneral ? getPreferences(MODE_PRIVATE).getInt(
+                "general_" + (bpSheet ? "bp_flights" : "overall_flights") + "_day", 0) : 0;
+        int generalNightFlights = includeGeneral ? getPreferences(MODE_PRIVATE).getInt(
+                "general_" + (bpSheet ? "bp_flights" : "overall_flights") + "_night", 0) : 0;
         for (int month = 1; month <= 12; month++) {
             int row = month + 3;
             int monthDayMinutes = dayMinutes[month];
@@ -1291,8 +1438,8 @@ public class MainActivity extends AppCompatActivity {
             cumulativeNightMinutes += monthNightMinutes;
             cumulativeDayFlights += monthDayFlights;
             cumulativeNightFlights += monthNightFlights;
-            int cumulativeMinutes = cumulativeDayMinutes + cumulativeNightMinutes;
-            int cumulativeFlights = cumulativeDayFlights + cumulativeNightFlights;
+            int cumulativeMinutes = cumulativeDayMinutes + cumulativeNightMinutes + generalDayMinutes + generalNightMinutes;
+            int cumulativeFlights = cumulativeDayFlights + cumulativeNightFlights + generalDayFlights + generalNightFlights;
 
             putExcelTime(values, "B" + row, monthTotalMinutes);
             putExcelTime(values, "C" + row, monthDayMinutes);
@@ -1303,21 +1450,19 @@ public class MainActivity extends AppCompatActivity {
             putExcelTime(values, "H" + row, cumulativeMinutes);
             values.put("I" + row, String.valueOf(cumulativeFlights));
             putExcelTime(values, "J" + row, cumulativeMinutes);
-            putExcelTime(values, "K" + row, cumulativeDayMinutes);
-            putExcelTime(values, "M" + row, cumulativeNightMinutes);
+            putExcelTime(values, "K" + row, cumulativeDayMinutes + generalDayMinutes);
+            putExcelTime(values, "M" + row, cumulativeNightMinutes + generalNightMinutes);
             values.put("O" + row, String.valueOf(cumulativeFlights));
-            values.put("P" + row, String.valueOf(cumulativeDayFlights));
-            values.put("Q" + row, String.valueOf(cumulativeNightFlights));
+            values.put("P" + row, String.valueOf(cumulativeDayFlights + generalDayFlights));
+            values.put("Q" + row, String.valueOf(cumulativeNightFlights + generalNightFlights));
         }
 
-        int totalMinutes = totalYearDayMinutes + totalYearNightMinutes;
-        int totalFlights = totalYearDayFlights + totalYearNightFlights;
-        putExcelTime(values, "B16", totalMinutes);
-        putExcelTime(values, "C16", totalYearDayMinutes);
-        putExcelTime(values, "D16", totalYearNightMinutes);
-        values.put("E16", String.valueOf(totalFlights));
-        values.put("F16", String.valueOf(totalYearDayFlights));
-        values.put("G16", String.valueOf(totalYearNightFlights));
+        putExcelTime(values, "B17", totalYearDayMinutes + totalYearNightMinutes + generalDayMinutes + generalNightMinutes);
+        putExcelTime(values, "C17", totalYearDayMinutes + generalDayMinutes);
+        putExcelTime(values, "D17", totalYearNightMinutes + generalNightMinutes);
+        values.put("E17", String.valueOf(totalYearDayFlights + totalYearNightFlights + generalDayFlights + generalNightFlights));
+        values.put("F17", String.valueOf(totalYearDayFlights + generalDayFlights));
+        values.put("G17", String.valueOf(totalYearNightFlights + generalNightFlights));
         return values;
     }
 
@@ -1370,7 +1515,7 @@ public class MainActivity extends AppCompatActivity {
         scroll.setFillViewport(true);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
         int padding = dp(18); content.setPadding(padding, padding, padding, padding);
-        scroll.addView(content); setContentView(scroll);
+        scroll.addView(content);
         ViewCompat.setOnApplyWindowInsetsListener(scroll, (view, windowInsets) -> {
             Insets systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
             content.setPadding(padding, padding + systemBars.top, padding,
@@ -1378,8 +1523,49 @@ public class MainActivity extends AppCompatActivity {
             return windowInsets;
         });
         ViewCompat.requestApplyInsets(scroll);
+        SwipeBackFrame swipeFrame = new SwipeBackFrame(this);
+        swipeFrame.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        swipeFrame.addView(scroll);
+        setContentView(swipeFrame);
         TextView heading = label(title); heading.setTextSize(24); heading.setGravity(Gravity.CENTER);
         content.addView(heading);
+    }
+
+    /** Перехватывает только длинный горизонтальный жест, начавшийся у края экрана. */
+    private final class SwipeBackFrame extends FrameLayout {
+        private float startX;
+        private float startY;
+        private boolean edgeGesture;
+        private boolean backGesture;
+
+        SwipeBackFrame(android.content.Context context) { super(context); }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                startX = event.getX();
+                startY = event.getY();
+                edgeGesture = startX <= dp(40) || startX >= getWidth() - dp(40);
+                backGesture = false;
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && edgeGesture) {
+                float dx = event.getX() - startX;
+                float dy = event.getY() - startY;
+                boolean inward = startX <= dp(40) ? dx > 0 : dx < 0;
+                backGesture = inward && Math.abs(dx) >= dp(72) && Math.abs(dx) > Math.abs(dy) * 1.25f;
+                return backGesture;
+            }
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (backGesture) navigateBack();
+                edgeGesture = false;
+                backGesture = false;
+                return true;
+            }
+            return edgeGesture || super.onTouchEvent(event);
+        }
     }
     private Button menu(String text, Runnable action) {
         Button menuButton = button(text);

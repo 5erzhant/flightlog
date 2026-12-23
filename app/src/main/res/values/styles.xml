@@ -1,0 +1,18 @@
+<resources>
+    <style name="ThemeOverlay.Flightlog.DatePicker.Dark" parent="ThemeOverlay.Material3.MaterialCalendar">
+        <item name="colorPrimary">#008CEB</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#0D233B</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="colorSurfaceVariant">#183650</item>
+        <item name="colorOnSurfaceVariant">#BFD2E3</item>
+    </style>
+    <style name="ThemeOverlay.Flightlog.DatePicker.Light" parent="ThemeOverlay.Material3.MaterialCalendar">
+        <item name="colorPrimary">#087FC1</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#F9FBFD</item>
+        <item name="colorOnSurface">#14263A</item>
+        <item name="colorSurfaceVariant">#E7EEF5</item>
+        <item name="colorOnSurfaceVariant">#40566B</item>
+    </style>
+</resources>

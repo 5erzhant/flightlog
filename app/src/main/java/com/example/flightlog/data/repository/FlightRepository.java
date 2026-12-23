@@ -81,7 +81,7 @@ public final class FlightRepository {
         List<FlightEntity> matches = new ArrayList<>();
         boolean isDay = flight.getType() == com.example.flightlog.domain.model.FlightType.DAY;
         for (FlightEntity entity : flightDao.getForDate(flight.getDate().toString())) {
-            if (entity.id != excludedId && entity.isDay == isDay) matches.add(entity);
+            if (entity.id != excludedId && entity.isDay == isDay && entity.isBp == flight.isBp()) matches.add(entity);
         }
         return matches;
     }
@@ -144,7 +144,8 @@ public final class FlightRepository {
             List<Long> duplicateIds = new ArrayList<>();
             long now = System.currentTimeMillis();
             for (FlightEntity entity : flightDao.getAll()) {
-                String key = entity.flightDate + (entity.isDay ? "|day" : "|night");
+                String key = entity.flightDate + (entity.isDay ? "|day" : "|night")
+                        + (entity.isBp ? "|bp" : "|regular");
                 FlightEntity retained = retainedByGroup.get(key);
                 if (retained == null) {
                     retainedByGroup.put(key, entity);
