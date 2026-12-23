@@ -84,7 +84,7 @@ import javax.xml.transform.stream.StreamResult;
 
 /** Главное меню и рабочие экраны приложения учёта налёта. */
 public class MainActivity extends AppCompatActivity {
-    private enum Page { HOME, FORM, CALENDAR, DAY_LIST, PROFILE, SETTINGS }
+    private enum Page { HOME, FORM, CALENDAR, DAY_LIST, GENERAL, SETTINGS }
     private static final DateTimeFormatter DATE_INPUT = DateTimeFormatter
             .ofPattern("dd.MM.uuuu", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter DATE_DISPLAY = DateTimeFormatter.ofPattern("dd.MM.uuuu");
@@ -194,7 +194,6 @@ public class MainActivity extends AppCompatActivity {
 
         styleHomeMenuButton(menu("Добавить", () -> showFlightForm(null, null)), dark);
         styleHomeMenuButton(menu("Редактировать", this::showCalendar), dark);
-        styleHomeMenuButton(menu("Профиль", this::showProfile), dark);
         styleHomeMenuButton(menu("Настройки", this::showSettings), dark);
         applyHomeTheme(dark);
         themeButton.setOnClickListener(v -> {
@@ -784,6 +783,8 @@ public class MainActivity extends AppCompatActivity {
             requestLeaveFlightForm();
         } else if (currentPage == Page.DAY_LIST) {
             showCalendar();
+        } else if (currentPage == Page.GENERAL) {
+            showSettings();
         } else {
             showHome();
         }
@@ -835,7 +836,10 @@ public class MainActivity extends AppCompatActivity {
         content.removeViewAt(0);
         content.setGravity(Gravity.TOP);
         boolean dark = isFormDark();
+        content.addView(new View(this), new LinearLayout.LayoutParams(1, dp(30)));
 
+        LinearLayout calendarBody = new LinearLayout(this);
+        calendarBody.setOrientation(LinearLayout.VERTICAL);
         LinearLayout nav = row();
         nav.setGravity(Gravity.CENTER_VERTICAL);
         Button previous = button("‹");
@@ -853,12 +857,15 @@ public class MainActivity extends AppCompatActivity {
         nav.addView(previous, previousParams);
         nav.addView(monthTitle, new LinearLayout.LayoutParams(0, -2, 1));
         nav.addView(next, nextParams);
-        content.addView(nav);
+        calendarBody.addView(nav);
         previous.setOnClickListener(v -> { shownMonth = shownMonth.minusMonths(1); showCalendar(); });
         next.setOnClickListener(v -> { shownMonth = shownMonth.plusMonths(1); showCalendar(); });
         LinearLayout calendarGrid = new LinearLayout(this);
         calendarGrid.setOrientation(LinearLayout.VERTICAL);
-        content.addView(calendarGrid);
+        calendarBody.addView(calendarGrid);
+        CalendarMonthSwipeFrame swipeArea = new CalendarMonthSwipeFrame(this);
+        swipeArea.addView(calendarBody, new FrameLayout.LayoutParams(-1, -2));
+        content.addView(swipeArea, new LinearLayout.LayoutParams(-1, -2));
         applyHomeTheme(dark);
         repository.getDatesWithFlights(new RepositoryCallback<List<LocalDate>>() {
             @Override public void onSuccess(List<LocalDate> dates) {
@@ -878,8 +885,47 @@ public class MainActivity extends AppCompatActivity {
         button.setBackground(background);
     }
 
+    /** Перелистывает отображаемый месяц жестом влево или вправо по календарю. */
+    private final class CalendarMonthSwipeFrame extends FrameLayout {
+        private float startX;
+        private float startY;
+        private boolean monthSwipe;
+        private boolean allowMonthSwipe;
+
+        CalendarMonthSwipeFrame(android.content.Context context) { super(context); }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                startX = event.getX();
+                startY = event.getY();
+                monthSwipe = false;
+                allowMonthSwipe = startX > dp(48) && startX < getWidth() - dp(48);
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float dx = event.getX() - startX;
+                float dy = event.getY() - startY;
+                monthSwipe = allowMonthSwipe && Math.abs(dx) >= dp(56)
+                        && Math.abs(dx) > Math.abs(dy) * 1.25f;
+                return monthSwipe;
+            }
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (monthSwipe) {
+                    float dx = event.getX() - startX;
+                    shownMonth = dx < 0 ? shownMonth.plusMonths(1) : shownMonth.minusMonths(1);
+                    showCalendar();
+                }
+                monthSwipe = false;
+                return true;
+            }
+            return monthSwipe || super.onTouchEvent(event);
+        }
+    }
+
     private void drawCalendarGrid(List<LocalDate> dates, LinearLayout calendarGrid) {
-        if (!isFinishing() && content != null && calendarGrid.getParent() == content) {
+        if (!isFinishing() && content != null && calendarGrid.isAttachedToWindow()) {
             boolean dark = isFormDark();
             String[] weekdays = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
             LinearLayout week = row();
@@ -1129,13 +1175,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void showProfile() {
-        currentPage = Page.PROFILE;
-        screen("Профиль");
-        applyHomeTheme(isFormDark());
-        backButton(this::showHome);
-    }
-
     private void showSettings() {
         currentPage = Page.SETTINGS;
         screen("Настройки");
@@ -1148,11 +1187,51 @@ public class MainActivity extends AppCompatActivity {
         heading.setGravity(Gravity.CENTER);
         content.addView(heading, new LinearLayout.LayoutParams(-1, dp(54)));
 
-        TextView generalHeading = label("Общее");
-        generalHeading.setTextSize(22);
-        generalHeading.setTypeface(null, android.graphics.Typeface.BOLD);
-        generalHeading.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
-        content.addView(generalHeading);
+        String uriText = getPreferences(MODE_PRIVATE).getString("export_folder", null);
+        TextView folderStatus = label(uriText == null
+                ? "Папка таблицы не выбрана." : "Папка таблицы выбрана.");
+        folderStatus.setTextSize(18);
+        folderStatus.setGravity(Gravity.CENTER);
+        folderStatus.setTextColor(uriText == null
+                ? Color.rgb(220, 55, 65)
+                : (dark ? Color.rgb(100, 220, 145) : Color.rgb(25, 135, 75)));
+        content.addView(folderStatus, new LinearLayout.LayoutParams(-1, -2));
+
+        Button choose = button("Выбрать папку для таблицы");
+        styleHomeMenuButton(choose, dark);
+        content.addView(choose);
+        choose.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            folderPicker.launch(intent);
+        });
+        Button openFolder = button("Открыть папку с таблицами");
+        styleHomeMenuButton(openFolder, dark);
+        content.addView(openFolder);
+        openFolder.setOnClickListener(v -> openExportFolder(uriText));
+        Button saveToTable = button("Сохранить в таблицу");
+        styleHomeMenuButton(saveToTable, dark);
+        content.addView(saveToTable);
+        saveToTable.setOnClickListener(v -> exportFlights());
+        Button general = button("Общее");
+        styleHomeMenuButton(general, dark);
+        content.addView(general);
+        general.setOnClickListener(v -> showGeneralSettings());
+        applyHomeTheme(dark);
+    }
+
+    private void showGeneralSettings() {
+        currentPage = Page.GENERAL;
+        screen("Общее");
+        content.removeViewAt(0);
+        content.setGravity(Gravity.TOP);
+        boolean dark = isFormDark();
+        TextView heading = label("Общее");
+        heading.setTextSize(26);
+        heading.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
+        heading.setGravity(Gravity.CENTER);
+        content.addView(heading, new LinearLayout.LayoutParams(-1, dp(54)));
 
         Map<String, EditText[]> generalFields = new HashMap<>();
         addGeneralGroup("Общий налёт", "overall_time", true, generalFields, dark);
@@ -1183,38 +1262,6 @@ public class MainActivity extends AppCompatActivity {
                 showMessage(error.getMessage());
             }
         });
-
-        String uriText = getPreferences(MODE_PRIVATE).getString("export_folder", null);
-        TextView folderStatus = label(uriText == null
-                ? "Папка таблицы не выбрана." : "Папка таблицы выбрана.");
-        folderStatus.setTextSize(18);
-        folderStatus.setGravity(Gravity.CENTER);
-        folderStatus.setTextColor(uriText == null
-                ? Color.rgb(220, 55, 65)
-                : (dark ? Color.rgb(100, 220, 145) : Color.rgb(25, 135, 75)));
-        content.addView(folderStatus, new LinearLayout.LayoutParams(-1, -2));
-
-        Button choose = button("Выбрать папку для таблицы");
-        styleHomeMenuButton(choose, dark);
-        content.addView(choose);
-        choose.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            folderPicker.launch(intent);
-        });
-        Button openFolder = button("Открыть папку с таблицами");
-        styleHomeMenuButton(openFolder, dark);
-        content.addView(openFolder);
-        openFolder.setOnClickListener(v -> openExportFolder(uriText));
-        Button saveToTable = button("Сохранить в таблицу");
-        styleHomeMenuButton(saveToTable, dark);
-        content.addView(saveToTable);
-        saveToTable.setOnClickListener(v -> exportFlights());
-        Button back = button("Назад");
-        styleHomeMenuButton(back, dark);
-        back.setOnClickListener(v -> showHome());
-        content.addView(back);
         applyHomeTheme(dark);
     }
 
@@ -1574,7 +1621,6 @@ public class MainActivity extends AppCompatActivity {
         content.addView(menuButton);
         return menuButton;
     }
-    private void backButton(Runnable action) { Button b = button("Назад"); b.setOnClickListener(v -> action.run()); content.addView(b); }
     private void fieldLabel(String text) { content.addView(label(text)); }
     private TextView label(String text) { TextView t = new TextView(this); t.setText(text); t.setTextSize(16); t.setPadding(0, dp(8), 0, dp(4)); return t; }
     private EditText input(String hint, int type) { EditText e = new EditText(this); e.setSingleLine(true); e.setHint(hint); e.setInputType(type); return e; }
