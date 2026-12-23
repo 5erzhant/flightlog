@@ -1593,13 +1593,12 @@ public class MainActivity extends AppCompatActivity {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 startX = event.getX();
                 startY = event.getY();
-                edgeGesture = startX <= dp(40) || startX >= getWidth() - dp(40);
+                edgeGesture = startX <= dp(40);
                 backGesture = false;
             } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && edgeGesture) {
                 float dx = event.getX() - startX;
                 float dy = event.getY() - startY;
-                boolean inward = startX <= dp(40) ? dx > 0 : dx < 0;
-                backGesture = inward && Math.abs(dx) >= dp(72) && Math.abs(dx) > Math.abs(dy) * 1.25f;
+                backGesture = dx >= dp(72) && dx > Math.abs(dy) * 1.25f;
                 return backGesture;
             }
             return false;
