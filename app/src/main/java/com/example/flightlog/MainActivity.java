@@ -1186,6 +1186,7 @@ public class MainActivity extends AppCompatActivity {
         heading.setTextColor(dark ? Color.WHITE : Color.rgb(20, 38, 58));
         heading.setGravity(Gravity.CENTER);
         content.addView(heading, new LinearLayout.LayoutParams(-1, dp(54)));
+        content.addView(new View(this), new LinearLayout.LayoutParams(1, dp(30)));
 
         String uriText = getPreferences(MODE_PRIVATE).getString("export_folder", null);
         TextView folderStatus = label(uriText == null
