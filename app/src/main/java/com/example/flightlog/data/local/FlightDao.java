@@ -10,6 +10,12 @@ import java.util.List;
 /** Запросы к записям о полётах. Вызывать методы следует в фоновом потоке. */
 @Dao
 public interface FlightDao {
+    @Query("SELECT COUNT(*) FROM flights")
+    int countFlights();
+
+    @Query("DELETE FROM flights")
+    int clearFlights();
+
     @Insert
     long insert(FlightEntity flight);
 

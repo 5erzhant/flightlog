@@ -114,6 +114,10 @@ public final class FlightRepository {
         }, callback);
     }
 
+    public void getAllFlights(RepositoryCallback<List<Flight>> callback) {
+        execute(() -> toDomainList(flightDao.getAll()), callback);
+    }
+
     public void getFlightsForDate(LocalDate date, RepositoryCallback<List<Flight>> callback) {
         execute(() -> toDomainList(flightDao.getForDate(date.toString())), callback);
     }
